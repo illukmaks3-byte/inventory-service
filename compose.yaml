@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # скрипт виконується лише при першому створенні порожнього тому
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    # nodemon стежить за файлами, --inspect вмикає відлагоджувач Node.js.
+    # Все після src/server.js nodemon передає програмі як аргументи.
+    command:
+      - npx
+      - nodemon
+      - --inspect=0.0.0.0:9229
+      - src/server.js
+      - --host
+      - ${APP_HOST}
+      - --port
+      - ${APP_PORT}
+      - --photos-dir
+      - ${PHOTOS_DIR}
+    ports:
+      - "${APP_PORT}:${APP_PORT}"
+      - "127.0.0.1:9229:9229"
+    volumes:
+      # bind mount: код з диска видно в контейнері → nodemon бачить зміни
+      - .:/app
+      # node_modules лишаються з образу, а не з хоста
+      - /app/node_modules
+      # фото живуть в іменованому томі й переживають docker compose down
+      - photos:/data/photos
+
+volumes:
+  pgdata:
+  photos:
